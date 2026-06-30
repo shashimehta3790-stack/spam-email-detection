@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Spam Email Detector — Live Demo</title>
+<style>
+  :root{
+    --ink:#1b1f23; --paper:#f6f5f1; --accent:#c1440e; --line:#d8d4c8; --ok:#2f6f4f; --bad:#a8331f;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--paper); color:var(--ink);
+    font-family: 'Courier New', monospace;
+    padding:0;
+  }
+  .wrap{max-width:760px;margin:0 auto;padding:48px 24px 80px;}
+  h1{
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size:2.1rem; margin:0 0 4px; letter-spacing:-0.5px;
+  }
+  .sub{color:#6b6558; font-size:0.95rem; margin-bottom:36px; border-bottom:2px solid var(--ink); padding-bottom:20px;}
+  label{font-size:0.8rem; text-transform:uppercase; letter-spacing:1px; color:#6b6558; display:block; margin-bottom:8px;}
+  textarea{
+    width:100%; min-height:140px; padding:14px; font-family:inherit; font-size:1rem;
+    border:2px solid var(--ink); background:#fff; resize:vertical; color:var(--ink);
+  }
+  textarea:focus{outline:2px solid var(--accent); outline-offset:2px;}
+  .row{display:flex; gap:12px; margin-top:16px; flex-wrap:wrap;}
+  button{
+    font-family:inherit; font-size:0.9rem; letter-spacing:0.5px; text-transform:uppercase;
+    padding:12px 22px; border:2px solid var(--ink); background:var(--ink); color:var(--paper);
+    cursor:pointer;
+  }
+  button:hover{background:var(--accent); border-color:var(--accent);}
+  button.ghost{background:transparent; color:var(--ink);}
+  button.ghost:hover{background:var(--ink); color:var(--paper); border-color:var(--ink);}
+  #result{
+    margin-top:28px; padding:22px; border:2px solid var(--line); display:none;
+  }
+  #result.show{display:block;}
+  .verdict{font-family:Georgia, serif; font-size:1.6rem; font-weight:bold; margin-bottom:6px;}
+  .verdict.spam{color:var(--bad);}
+  .verdict.ham{color:var(--ok);}
+  .bar-track{height:10px; background:var(--line); margin:14px 0 6px; position:relative;}
+  .bar-fill{height:100%; background:var(--accent); transition:width .4s ease;}
+  .meta{font-size:0.85rem; color:#6b6558;}
+  .samples{margin-top:40px;}
+  .samples h2{font-family:Georgia, serif; font-size:1.1rem; border-bottom:2px solid var(--ink); padding-bottom:8px;}
+  .sample-item{
+    padding:10px 0; border-bottom:1px solid var(--line); font-size:0.9rem; cursor:pointer;
+  }
+  .sample-item:hover{color:var(--accent);}
+  footer{margin-top:48px; font-size:0.8rem; color:#8a8475; border-top:1px solid var(--line); padding-top:16px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Spam Email Detector</h1>
+  <div class="sub">Naive Bayes classifier, trained in-browser on labeled email/SMS data — no server, no API. Type or paste any message below.</div>
+
+  <label for="input">Email / message text</label>
+  <textarea id="input" placeholder="Paste an email or message here...">Congratulations! You have been selected to win a free prize, click here now to claim</textarea>
+  <div class="row">
+    <button onclick="runPredict()">Check message</button>
+    <button class="ghost" onclick="document.getElementById('input').value=''; document.getElementById('result').classList.remove('show');">Clear</button>
+  </div>
+
+  <div id="result">
+    <div class="verdict" id="verdictText"></div>
+    <div class="bar-track"><div class="bar-fill" id="barFill" style="width:0%"></div></div>
+    <div class="meta" id="confText"></div>
+    <div class="meta" id="wordsText" style="margin-top:10px;"></div>
+  </div>
+
+  <div class="samples">
+    <h2>Try a sample</h2>
+    <div id="sampleList"></div>
+  </div>
+
+  <footer>Trained on 50 labeled examples using TF-style word frequency Naive Bayes (JavaScript implementation, mirrors the Python scikit-learn version in the project files).</footer>
+</div>
+
+<script>
+// ---- Training data (mirrors dataset.csv used in the Python version) ----
+const data = [
+["spam","WINNER You have been selected to receive a cash prize Click here now to claim"],
+["spam","Congratulations You won a free iPhone Click this link to claim your prize immediately"],
+["spam","URGENT Your account has been suspended Verify your password now to avoid permanent ban"],
+["spam","Get rich quick Earn money per week working from home no experience needed click now"],
+["spam","Limited time offer Buy one get one free on all medicines order now before stock ends"],
+["spam","You have won a lottery worth a million dollars send your bank details to claim reward"],
+["spam","Free entry in our weekly competition to win cash prizes text WIN now"],
+["spam","Hot singles in your area are waiting to chat with you click here to meet them tonight"],
+["spam","Your loan has been approved no credit check required click to receive funds"],
+["spam","Claim your free gift card by clicking this link before it expires today"],
+["spam","CONGRATULATIONS you have been chosen for a special discount buy now limited stock"],
+["spam","Your PayPal account is locked verify your identity immediately by clicking this link"],
+["spam","Make money fast with this one simple trick click to learn more"],
+["spam","You have an unclaimed package waiting pay a small fee to release your delivery now"],
+["spam","Exclusive deal just for you discount on luxury watches limited time only act fast"],
+["spam","Your subscription will be cancelled unless you update your billing info now click here"],
+["spam","Win a brand new car by entering our free giveaway click the link and enter your details"],
+["spam","Investment opportunity guaranteed returns in one month contact us immediately"],
+["spam","Your computer has a virus call this number immediately for tech support assistance"],
+["spam","Earn money online without any work just sign up and start earning thousands today"],
+["spam","Free trial of weight loss pills lose weight in a week order now while supplies last"],
+["spam","Act now to refinance your home loan at zero interest limited offer expires soon"],
+["spam","Your email has won the international lottery draw reply with your details to claim"],
+["spam","Click here to unlock exclusive content and win amazing prizes worth thousands of dollars"],
+["spam","Final notice pay your outstanding bill immediately or face legal action click here"],
+["ham","Hey are we still meeting for lunch tomorrow at noon"],
+["ham","Please find attached the report you requested for the quarterly review meeting"],
+["ham","Can you send me the notes from todays class I missed the lecture on databases"],
+["ham","Happy birthday Hope you have a wonderful day with family and friends"],
+["ham","The meeting has been rescheduled to three pm on Friday please update your calendar"],
+["ham","Thanks for your help with the project I really appreciate the support"],
+["ham","I will be working from home tomorrow let me know if you need anything"],
+["ham","Dont forget to bring your laptop charger for the workshop tomorrow morning"],
+["ham","The weather looks great this weekend want to go hiking on Saturday"],
+["ham","Please review the attached document and share your feedback by Monday"],
+["ham","Reminder your dentist appointment is scheduled for next Tuesday at ten am"],
+["ham","Lets catch up over coffee sometime next week I have a lot to share"],
+["ham","The package you ordered has been shipped and will arrive in three business days"],
+["ham","Great job on the presentation today the client was really impressed"],
+["ham","Could you please send me the invoice for last months consulting work"],
+["ham","I am running a bit late will be there in about fifteen minutes"],
+["ham","The team meeting notes are now available on the shared drive for everyone"],
+["ham","Looking forward to seeing you at the conference next month in Chicago"],
+["ham","Please let me know if the proposed schedule works for the next sprint"],
+["ham","Thank you for attending the seminar slides are attached for your reference"],
+["ham","Can we reschedule our call to tomorrow afternoon something came up today"],
+["ham","The school project is due next Friday please submit it before the deadline"],
+["ham","I have updated the budget spreadsheet please check the new figures"],
+["ham","Looking forward to our trip next weekend I have booked the hotel already"],
+["ham","Just checking in to see how the new project is progressing this week"]
+];
+
+function tokenize(text){
+  return text.toLowerCase().replace(/[^a-z\s]/g," ").split(/\s+/).filter(w=>w.length>1);
+}
+
+// ---- Train Naive Bayes ----
+const wordCounts = {spam:{}, ham:{}};
+const classCounts = {spam:0, ham:0};
+const vocab = new Set();
+
+data.forEach(([label, text])=>{
+  classCounts[label]++;
+  tokenize(text).forEach(w=>{
+    vocab.add(w);
+    wordCounts[label][w] = (wordCounts[label][w]||0) + 1;
+  });
+});
+
+const totalWords = {
+  spam: Object.values(wordCounts.spam).reduce((a,b)=>a+b,0),
+  ham: Object.values(wordCounts.ham).reduce((a,b)=>a+b,0)
+};
+const V = vocab.size;
+const totalDocs = data.length;
+
+function classify(text){
+  const words = tokenize(text);
+  let logSpam = Math.log(classCounts.spam/totalDocs);
+  let logHam = Math.log(classCounts.ham/totalDocs);
+  const triggers = [];
+
+  words.forEach(w=>{
+    const sCount = wordCounts.spam[w]||0;
+    const hCount = wordCounts.ham[w]||0;
+    const pSpam = (sCount+1)/(totalWords.spam+V);
+    const pHam = (hCount+1)/(totalWords.ham+V);
+    logSpam += Math.log(pSpam);
+    logHam += Math.log(pHam);
+    if(sCount > hCount && sCount>0) triggers.push(w);
+  });
+
+  // normalize via softmax for a readable confidence %
+  const maxLog = Math.max(logSpam, logHam);
+  const expSpam = Math.exp(logSpam-maxLog);
+  const expHam = Math.exp(logHam-maxLog);
+  const pSpamFinal = expSpam/(expSpam+expHam);
+
+  return {
+    label: pSpamFinal>0.5 ? "spam" : "ham",
+    confidence: pSpamFinal>0.5 ? pSpamFinal : 1-pSpamFinal,
+    triggers: triggers.slice(0,5)
+  };
+}
+
+function runPredict(){
+  const text = document.getElementById('input').value.trim();
+  if(!text) return;
+  const res = classify(text);
+  const box = document.getElementById('result');
+  const verdict = document.getElementById('verdictText');
+  const bar = document.getElementById('barFill');
+  const conf = document.getElementById('confText');
+  const words = document.getElementById('wordsText');
+
+  box.classList.add('show');
+  verdict.textContent = res.label === 'spam' ? '⚠ SPAM DETECTED' : '✓ NOT SPAM';
+  verdict.className = 'verdict ' + res.label;
+  bar.style.width = (res.confidence*100).toFixed(0) + '%';
+  bar.style.background = res.label === 'spam' ? '#a8331f' : '#2f6f4f';
+  conf.textContent = 'Confidence: ' + (res.confidence*100).toFixed(1) + '%';
+  words.textContent = res.triggers.length
+    ? 'Key trigger words: ' + res.triggers.join(', ')
+    : 'No strong spam-indicator words found';
+}
+
+const samples = [
+  "Congratulations! You won a free vacation, click here to claim now",
+  "Hey, can you send me the meeting notes from yesterday?",
+  "URGENT: verify your bank account immediately to avoid suspension",
+  "Let's grab lunch tomorrow around 1pm, does that work for you?",
+  "You have been selected for a guaranteed cash prize, click now"
+];
+const list = document.getElementById('sampleList');
+samples.forEach(s=>{
+  const div = document.createElement('div');
+  div.className = 'sample-item';
+  div.textContent = '→ ' + s;
+  div.onclick = ()=>{ document.getElementById('input').value = s; runPredict(); };
+  list.appendChild(div);
+});
+
+// run once on load
+runPredict();
+</script>
+</body>
+</html>
